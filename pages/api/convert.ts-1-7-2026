@@ -1,0 +1,78 @@
+import type { NextApiRequest, NextApiResponse } from 'next';
+import formidable from 'formidable';
+import fs from 'fs';
+import path from 'path';
+import { spawn } from 'child_process';
+
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const form = new formidable.IncomingForm({
+    uploadDir: path.join(process.cwd(), '/uploads'),
+    keepExtensions: true,
+  });
+
+  try {
+    // Ensure the uploads folder exists
+    fs.mkdirSync(path.join(process.cwd(), '/uploads'), { recursive: true });
+
+    // Parse the uploaded file
+    form.parse(req, async (err, fields, files) => {
+      if (err || !files.file) {
+        return res.status(500).json({ error: 'File upload failed' });
+      }
+
+      const uploadedFile = Array.isArray(files.file) ? files.file[0] : files.file;
+      const originalFilePath = uploadedFile.filepath;
+      const cleanedFilePath = path.join(process.cwd(), '/uploads/cleaned_output.csv');
+
+      const pythonProcess = spawn('python3', [
+        path.join(process.cwd(), 'python', 'fix_csv.py'),
+        originalFilePath,
+        cleanedFilePath,
+      ]);
+
+      let validationOutput = '';
+      pythonProcess.stdout.on('data', (data) => {
+        validationOutput += data.toString();
+      });
+
+      let errorOutput = '';
+      pythonProcess.stderr.on('data', (data) => {
+        errorOutput += data.toString();
+      });
+
+      pythonProcess.on('close', (code) => {
+        if (code !== 0) {
+          return res.status(500).json({ error: 'Python script failed', detail: errorOutput });
+        }
+
+        const validationLogPath = path.join(process.cwd(), '/uploads/validation_report.json');
+
+        try {
+          const validationReport = fs.readFileSync(validationLogPath, 'utf8');
+          return res.status(200).json({
+            message: 'File processed successfully',
+            originalFile: path.basename(originalFilePath),
+            cleanedFile: path.basename(cleanedFilePath),
+            validationReport: JSON.parse(validationReport),
+          });
+        } catch (readErr) {
+          return res.status(500).json({ error: 'Failed to read validation report' });
+        }
+      });
+    });
+  } catch (error) {
+    console.error('Unexpected error:', error);
+    return res.status(500).json({ error: 'Server error' });
+  }
+}
+
