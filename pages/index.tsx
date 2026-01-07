@@ -1,15 +1,17 @@
-import { useState } from 'react';
+import { useState, ChangeEvent } from 'react';
 
 export default function Home() {
-  const [file, setFile] = useState(null);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const [processing, setProcessing] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState<string>('');
+  const [success, setSuccess] = useState<string>('');
+  const [processing, setProcessing] = useState<boolean>(false);
 
-  const handleFileChange = (e) => {
-    setFile(e.target.files[0]);
-    setError('');
-    setSuccess('');
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      setFile(e.target.files[0]);
+      setError('');
+      setSuccess('');
+    }
   };
 
   const handleUpload = async () => {
@@ -17,6 +19,7 @@ export default function Home() {
       setError('Please upload a CSV file.');
       return;
     }
+
     setProcessing(true);
     const formData = new FormData();
     formData.append('file', file);
@@ -26,6 +29,11 @@ export default function Home() {
         method: 'POST',
         body: formData,
       });
+
+      if (!res.ok) {
+        throw new Error('Server error');
+      }
+
       const data = await res.blob();
       const url = window.URL.createObjectURL(data);
       const a = document.createElement('a');
@@ -53,3 +61,4 @@ export default function Home() {
     </main>
   );
 }
+
