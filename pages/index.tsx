@@ -2,62 +2,69 @@ import { useState, ChangeEvent } from 'react';
 
 export default function Home() {
   const [file, setFile] = useState<File | null>(null);
-  const [error, setError] = useState<string>('');
-  const [success, setSuccess] = useState<string>('');
-  const [processing, setProcessing] = useState<boolean>(false);
+  const [status, setStatus] = useState<string>('Idle');
+  const [log, setLog] = useState<string[]>([]);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       setFile(e.target.files[0]);
-      setError('');
-      setSuccess('');
+      setStatus('File selected');
+      setLog([]);
+      setDownloadUrl(null);
     }
   };
 
   const handleUpload = async () => {
-    if (!file) {
-      setError('Please upload a CSV file.');
-      return;
-    }
+    if (!file) return;
 
-    setProcessing(true);
+    setStatus('Uploading…');
+
     const formData = new FormData();
     formData.append('file', file);
 
-    try {
-      const res = await fetch('/api/process', {
-        method: 'POST',
-        body: formData,
-      });
+    const res = await fetch('/api/convert', {
+      method: 'POST',
+      body: formData,
+    });
 
-      if (!res.ok) {
-        throw new Error('Server error');
-      }
+    const data = await res.json();
 
-      const data = await res.blob();
-      const url = window.URL.createObjectURL(data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'cobol_ready.txt';
-      a.click();
-      setSuccess('File processed successfully!');
-    } catch (err) {
-      setError('Error processing file.');
-    } finally {
-      setProcessing(false);
+    if (!res.ok) {
+      setStatus('Error');
+      setLog([data.error || 'Unknown error']);
+      return;
     }
+
+    setStatus('Completed');
+    setLog(data.report?.fixes || []);
+    setDownloadUrl(`/uploads/${data.cleanedFile}`);
   };
 
   return (
     <main style={{ padding: 40 }}>
       <h1>COBOL File Prep Tool</h1>
+
       <input type="file" accept=".csv" onChange={handleFileChange} />
-      <br />
-      <button onClick={handleUpload} disabled={processing}>
-        {processing ? 'Processing...' : 'Generate COBOL File'}
+      <br /><br />
+
+      <button onClick={handleUpload} disabled={!file}>
+        Generate COBOL File
       </button>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      {success && <p style={{ color: 'green' }}>{success}</p>}
+
+      <p>Status: {status}</p>
+
+      {log.length > 0 && (
+        <pre style={{ background: '#eee', padding: 10 }}>
+          {log.join('\n')}
+        </pre>
+      )}
+
+      {downloadUrl && (
+        <a href={downloadUrl} download>
+          Download COBOL File
+        </a>
+      )}
     </main>
   );
 }
